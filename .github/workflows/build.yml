@@ -20,7 +20,7 @@ jobs:
 
       - name: Apply All Popular 4.19 & Kconfig Fixes
         run: |
-          # Фикс отсутствующего файла rtl8821cu/Kconfig (если подмодуль пустой)
+          # Фикс отсутствующего файла rtl8821cu/Kconfig
           if [ ! -f drivers/net/wireless/realtek/rtl8821cu/Kconfig ]; then
             sed -i '/rtl8821cu/d' drivers/net/wireless/realtek/Kconfig
           fi
@@ -28,9 +28,8 @@ jobs:
           # Фикс ошибки multiple definition of yylloc
           find scripts/dtc -name "dtc-lexer*" -exec sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' {} +
           
-          # Убираем -Werror во всех Makefile
-          find . -name "Makefile*" -exec sed -i 's/-Werror//g' {} +
-          sed -i 's/-Wimplicit-function-declaration/-Wno-implicit-function-declaration/g' Makefile || true
+          # Аккуратно убираем только чистый флаг -Werror (не ломая -Werror=...)
+          find . -name "Makefile*" -exec sed -i -E 's/(^|[[:space:]])-Werror([[:space:]]|$)/\1\2/g' {} +
 
       - name: Configure Defconfig
         run: |
