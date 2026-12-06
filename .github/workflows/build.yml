@@ -3,6 +3,9 @@ name: Build Kernel for Redmi Note 11 (spes)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -11,7 +14,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           depth: 1
-          submodules: recursive
 
       - name: Checkout AnyKernel3
         uses: actions/checkout@v4
@@ -25,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils python3 zip unzip wget clang llvm lld binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
-      - name: Apply All Popular 4.19 & Kconfig Fixes
+      - name: Apply Fixes
         run: |
           if [ ! -f drivers/net/wireless/realtek/rtl8821cu/Kconfig ]; then
             sed -i '/rtl8821cu/d' drivers/net/wireless/realtek/Kconfig
@@ -43,10 +45,7 @@ jobs:
           else
             DEFCONFIG=$(find arch/arm64/configs -name "*spes*" | head -n 1 | sed 's|arch/arm64/configs/||')
           fi
-          echo "Selected: $DEFCONFIG"
-          
           make O=out ARCH=arm64 HOSTCC=gcc $DEFCONFIG
-          
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
@@ -54,7 +53,6 @@ jobs:
           scripts/config --file out/.config -d SHADOW_CALL_STACK
           scripts/config --file out/.config -d MODULE_SIG_FORCE
           scripts/config --file out/.config -d MODVERSIONS
-          
           make O=out ARCH=arm64 HOSTCC=gcc olddefconfig
 
       - name: Compile Kernel
@@ -74,10 +72,11 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS="-Wno-error -Wno-unused-but-set-variable -Wno-array-bounds -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types"
 
-      - name: Package AnyKernel3 (Image.gz-dtb)
+      - name: Package AnyKernel3 (Full with dtbo & modules)
         run: |
           rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk AnyKernel3/README.md AnyKernel3/LICENSE
           
+          # 1. Кладём Image.gz-dtb
           if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
             cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           else
@@ -91,17 +90,26 @@ jobs:
             fi
           fi
           
+          # 2. Кладём новый dtbo.img (если собрался)
+          if [ -f out/arch/arm64/boot/dtbo.img ]; then
+            cp out/arch/arm64/boot/dtbo.img AnyKernel3/
+          fi
+          
+          # 3. Собираем все новые драйверы (.ko) в папку модулей
+          mkdir -p AnyKernel3/modules/vendor/lib/modules
+          find out -name "*.ko" -exec cp {} AnyKernel3/modules/vendor/lib/modules/ \;
+          
           cat << 'EOF' > AnyKernel3/anykernel.sh
           properties() { '
-          kernel.string=AKernel spes (Fixed for A15)
+          kernel.string=Custom Kernel spes (Full A15)
           do.devicecheck=1
-          do.modules=0
+          do.modules=1
           do.systemless=0
           do.cleanup=1
           do.cleanuponabort=0
           device.name1=spes
           device.name2=spesn
-          supported.versions=13 - 15
+          supported.versions=14 - 15
           supported.patchlevels=
           '; }
 
@@ -113,14 +121,18 @@ jobs:
           . tools/ak3-core.sh;
 
           dump_boot;
+          if [ -f "$home/dtbo.img" ]; then
+            flash_dtbo;
+          fi;
           write_boot;
           EOF
           
           cd AnyKernel3
-          zip -r9 ../Kernel-spes-Fixed.zip *
+          zip -r9 ../Kernel-spes-Full.zip *
 
-      - name: Upload Ready Zip
-        uses: actions/upload-artifact@v4
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: Kernel-spes-Fixed
-          path: Kernel-spes-Fixed.zip
+          tag_name: full-${{ github.run_number }}
+          name: Full Kernel Build #${{ github.run_number }}
+          files: Kernel-spes-Full.zip
