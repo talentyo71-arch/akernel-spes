@@ -1,4 +1,4 @@
-name: Build Kernel for Redmi Note 11 (spes)
+name: Build Stable 4.19.157 Kernel (spes/spesn)
 
 on:
   workflow_dispatch:
@@ -28,7 +28,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils python3 zip unzip wget clang llvm lld binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
-      - name: Apply Fixes
+      - name: Apply Fixes (4.19.157 & Kconfig)
         run: |
           if [ ! -f drivers/net/wireless/realtek/rtl8821cu/Kconfig ]; then
             sed -i '/rtl8821cu/d' drivers/net/wireless/realtek/Kconfig
@@ -36,7 +36,7 @@ jobs:
           find scripts/dtc -name "dtc-lexer*" -exec sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' {} +
           find . -name "Makefile*" -exec sed -i -E 's/(^|[[:space:]])-Werror([[:space:]]|$)/\1\2/g' {} +
 
-      - name: Configure Defconfig
+      - name: Configure Defconfig (No NFC, No LTO, No Sig Force)
         run: |
           mkdir -p out
           if [ -f arch/arm64/configs/vendor/spes-perf_defconfig ]; then
@@ -46,14 +46,26 @@ jobs:
           else
             DEFCONFIG=$(find arch/arm64/configs -name "*spes*" | head -n 1 | sed 's|arch/arm64/configs/||')
           fi
+          
           make O=out ARCH=arm64 HOSTCC=gcc $DEFCONFIG
+          
+          # 1. Вырезаем драйверы NFC (главная причина фризов шины I2C из твоего лога)
+          scripts/config --file out/.config -d NFC_ST21NFC
+          scripts/config --file out/.config -d NFC_NQ
+          scripts/config --file out/.config -d NFC
+          
+          # 2. Отключаем LTO и CFI (чтобы не вешало графику и память на A15)
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
           scripts/config --file out/.config -d CFI_CLANG
           scripts/config --file out/.config -d SHADOW_CALL_STACK
+          
+          # 3. Отключаем проверку подписей и версий модулей (для свободной загрузки .ko)
           scripts/config --file out/.config -d MODULE_SIG_FORCE
+          scripts/config --file out/.config -d MODULE_SIG
           scripts/config --file out/.config -d MODVERSIONS
+          
           make O=out ARCH=arm64 HOSTCC=gcc olddefconfig
 
       - name: Compile Kernel
@@ -73,10 +85,11 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS="-Wno-error -Wno-unused-but-set-variable -Wno-array-bounds -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types"
 
-      - name: Package AnyKernel3 (Full with dtbo & modules)
+      - name: Package AnyKernel3 (Safe Stock DTBO)
         run: |
           rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk AnyKernel3/README.md AnyKernel3/LICENSE
           
+          # Кладём только Image.gz-dtb, не трогаем родной dtbo прошивки!
           if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
             cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           else
@@ -90,24 +103,17 @@ jobs:
             fi
           fi
           
-          if [ -f out/arch/arm64/boot/dtbo.img ]; then
-            cp out/arch/arm64/boot/dtbo.img AnyKernel3/
-          fi
-          
-          mkdir -p AnyKernel3/modules/vendor/lib/modules
-          find out -name "*.ko" -exec cp {} AnyKernel3/modules/vendor/lib/modules/ \;
-          
           cat << 'EOF' > AnyKernel3/anykernel.sh
           properties() { '
-          kernel.string=Custom Kernel spes (Full A15)
+          kernel.string=Kernel 4.19.157 spes/spesn (Fixed)
           do.devicecheck=1
-          do.modules=1
+          do.modules=0
           do.systemless=0
           do.cleanup=1
           do.cleanuponabort=0
           device.name1=spes
           device.name2=spesn
-          supported.versions=14 - 15
+          supported.versions=13 - 15
           supported.patchlevels=
           '; }
 
@@ -119,18 +125,15 @@ jobs:
           . tools/ak3-core.sh;
 
           dump_boot;
-          if [ -f "$home/dtbo.img" ]; then
-            flash_dtbo;
-          fi;
           write_boot;
           EOF
           
           cd AnyKernel3
-          zip -r9 ../Kernel-spes-Full.zip *
+          zip -r9 ../Kernel-4.19.157-Fixed.zip *
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: full-${{ github.run_number }}
-          name: Full Kernel Build #${{ github.run_number }}
-          files: Kernel-spes-Full.zip
+          tag_name: k157-${{ github.run_number }}
+          name: Kernel 4.19.157 Fixed #${{ github.run_number }}
+          files: Kernel-4.19.157-Fixed.zip
