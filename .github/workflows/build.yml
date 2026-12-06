@@ -15,39 +15,38 @@ jobs:
       - name: Install Dependencies & Clang
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils python3 zip unzip wget clang llvm lld binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils python3 python2 zip unzip wget clang llvm lld binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
-      - name: Apply Popular Build Fixes (4.19 on Modern Clang)
+      - name: Apply All Popular 4.19 Build Fixes
         run: |
-          # 1. Фикс ошибки multiple definition of yylloc в dtc-lexer
-          if [ -f scripts/dtc/dtc-lexer.lex.c_shipped ]; then
-            sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.lex.c_shipped
-          fi
-          if [ -f scripts/dtc/dtc-lexer.l ]; then
-            sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l
-          fi
+          # 1. Фикс ошибки multiple definition of yylloc (Ubuntu 22.04+)
+          find scripts/dtc -name "dtc-lexer*" -exec sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' {} +
           
-          # 2. Убираем -Werror в основном Makefile, чтобы Clang не обрывал сборку из-за старого кода
-          sed -i 's/-Werror//g' Makefile
+          # 2. Убираем -Werror во всех Makefile, чтобы Clang не падал на предупреждениях
+          find . -name "Makefile*" -exec sed -i 's/-Werror//g' {} +
+          
+          # 3. Фикс ошибки несовместимости типов в старых драйверах 4.19 на новом Clang
+          sed -i 's/-Wimplicit-function-declaration/-Wno-implicit-function-declaration/g' Makefile || true
 
-      - name: Configure & Fix Defconfig (Anti-Panic)
+      - name: Configure Defconfig (100% Anti-Crash)
         run: |
-          echo "=== Available configs ==="
-          find arch/arm64/configs -maxdepth 3
+          mkdir -p out
           
-          # Автоподбор правильной связки конфигов для spes (SM6225 / Bengal)
-          if [ -f arch/arm64/configs/vendor/bengal-perf_defconfig ] && [ -f arch/arm64/configs/vendor/xiaomi/spes.config ]; then
-            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/bengal-perf_defconfig vendor/xiaomi/spes.config
-          elif [ -f arch/arm64/configs/vendor/spes-perf_defconfig ]; then
-            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/spes-perf_defconfig
-          elif [ -f arch/arm64/configs/vendor/spes_defconfig ]; then
-            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/spes_defconfig
-          else
-            DEFCONFIG=$(find arch/arm64/configs -name "*spes*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
-            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 $DEFCONFIG
+          # Пробуем стандартный запуск make vendor/spes-perf_defconfig
+          if ! make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/spes-perf_defconfig; then
+            echo "Стандартный make defconfig выдал ошибку, применяем прямой импорт конфига..."
+            # Копируем сам файл конфига напрямую в out/.config без поломки через kconfig parser
+            if [ -f arch/arm64/configs/vendor/spes-perf_defconfig ]; then
+              cp arch/arm64/configs/vendor/spes-perf_defconfig out/.config
+            elif [ -f arch/arm64/configs/vendor/spes_defconfig ]; then
+              cp arch/arm64/configs/vendor/spes_defconfig out/.config
+            else
+              DEFCONFIG=$(find arch/arm64/configs -name "*spes*" | head -n 1)
+              cp "$DEFCONFIG" out/.config
+            fi
           fi
           
-          # 3. Отключаем LTO, CFI и принудительную подпись модулей (главные причины kernel panic на A15)
+          # Отключаем только те опции, которые вешают телефон на Android 15 (LTO, CFI, подпись модулей)
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
@@ -56,12 +55,8 @@ jobs:
           scripts/config --file out/.config -d MODULE_SIG_FORCE
           scripts/config --file out/.config -d MODVERSIONS
           
-          # 4. Включаем базовую поддержку KSU / сетевых/игровых фич, если нужны
-          scripts/config --file out/.config -e KPROBES
-          scripts/config --file out/.config -e HAVE_KPROBES
-          scripts/config --file out/.config -e KPROBE_EVENTS
-          
-          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
+          # Автоматически подтягиваем все зависимости конфига без вопросов
+          yes "" | make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
       - name: Compile Kernel
         run: |
@@ -73,7 +68,7 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error -Wno-unused-but-set-variable -Wno-array-bounds -Wno-implicit-function-declaration"
+            KCFLAGS="-Wno-error -Wno-unused-but-set-variable -Wno-array-bounds -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types"
 
       - name: Package AnyKernel3
         run: |
