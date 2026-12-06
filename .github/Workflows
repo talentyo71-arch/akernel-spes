@@ -1,0 +1,54 @@
+name: Build Android Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git gnupg gperf liblz4-tool libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 zstd wget
+
+      - name: Download Clang
+        run: |
+          mkdir -p clang
+          wget -q https://github.com
+          tar -I zstd -xf neutron-clang-05012024.tar.zst -C clang
+
+      - name: Compile Kernel
+        run: |
+          set -e
+          export PATH="$PWD/clang/bin:$PATH"
+          mkdir -p out
+          make -j$(nproc) O=out ARCH=arm64 <ВАШ_DEFCONFIG>
+          make -j$(nproc) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1
+
+      - name: Check out folder
+        if: always()
+        run: |
+          echo "=== Содержимое папки out ==="
+          ls -la out/ || true
+          echo "=== Содержимое out/arch/arm64/boot ==="
+          ls -la out/arch/arm64/boot/ || true
+
+      - name: Upload Out Files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kernel-Out
+          path: |
+            out/.config
+            out/arch/arm64/boot/*
+          if-no-files-found: warn
