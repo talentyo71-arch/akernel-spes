@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git gnupg gperf liblz4-tool libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 zstd wget gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          sudo apt-get install -y bc bison build-essential ccache curl flex git gnupg gperf lz4 liblz4-dev libncurses-dev libsdl1.2-dev libssl-dev libxml2-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 zstd wget gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libelf-dev
 
       - name: Cache ccache and Clang
         id: cache-ccache
@@ -83,5 +83,3 @@ jobs:
           name: Kernel-spes
           path: artifact_out/*
           if-no-files-found: warn
-
-          
