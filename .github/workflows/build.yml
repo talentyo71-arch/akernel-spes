@@ -12,17 +12,10 @@ jobs:
         with:
           depth: 1
 
-      - name: Install Dependencies
+      - name: Install Dependencies & Clang
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils lld python3 zip unzip wget
-
-      - name: Download AOSP Clang 14 (Official Google)
-        run: |
-          mkdir -p clang
-          wget -q https://googlesource.com -O clang.tar.gz
-          tar -xzf clang.tar.gz -C clang
-          rm clang.tar.gz
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils python3 zip unzip wget clang llvm lld binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
       - name: Configure & Fix Defconfig
         run: |
@@ -37,7 +30,6 @@ jobs:
 
       - name: Compile Kernel
         run: |
-          export PATH="$PWD/clang/bin:$PATH"
           make -j$(nproc --all) O=out \
             ARCH=arm64 \
             CC=clang \
