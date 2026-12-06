@@ -15,7 +15,12 @@ jobs:
       - name: Checkout kernel source
         uses: actions/checkout@v4
         with:
+          submodules: recursive
           fetch-depth: 1
+
+      - name: Fix broken Kconfig references
+        run: |
+          sed -i '/rtl8821cu/d' drivers/net/wireless/realtek/Kconfig || true
 
       - name: Install toolchain and dependencies
         run: |
@@ -86,3 +91,4 @@ jobs:
           name: Kernel-spes-perf
           path: artifact_out/*
           if-no-files-found: warn
+          
