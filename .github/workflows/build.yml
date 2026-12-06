@@ -19,20 +19,30 @@ jobs:
 
       - name: Configure & Fix Defconfig
         run: |
-          DEFCONFIG=$(find arch/arm64/configs -name "*spes*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
-          echo "Using defconfig: $DEFCONFIG"
-          make O=out ARCH=arm64 $DEFCONFIG
+          echo "Available spes configs:"
+          find arch/arm64/configs -name "*spes*"
+          
+          # Выбираем spes-perf_defconfig если есть, иначе любой spes*defconfig
+          DEFCONFIG=$(find arch/arm64/configs -name "*spes-perf*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
+          if [ -z "$DEFCONFIG" ]; then
+            DEFCONFIG=$(find arch/arm64/configs -name "*spes*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
+          fi
+          echo "Selected defconfig: $DEFCONFIG"
+          
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 $DEFCONFIG
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
           scripts/config --file out/.config -d MODULE_SIG_FORCE
-          make O=out ARCH=arm64 olddefconfig
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
       - name: Compile Kernel
         run: |
           make -j$(nproc --all) O=out \
             ARCH=arm64 \
             CC=clang \
+            LLVM=1 \
+            LLVM_IAS=1 \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
