@@ -1,4 +1,4 @@
-name: Build Redmi Note 11 (spes) Kernel
+name: Build Redmi Note 11 (spes-perf) Kernel
 
 on:
   workflow_dispatch:
@@ -32,10 +32,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: spes-ccache-${{ github.ref_name }}-${{ github.run_id }}
+          key: spes-perf-ccache-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
-            spes-ccache-${{ github.ref_name }}-
-            spes-ccache-
+            spes-perf-ccache-${{ github.ref_name }}-
+            spes-perf-ccache-
 
       - name: Setup ccache
         run: |
@@ -54,7 +54,7 @@ jobs:
           export KBUILD_BUILD_HOST=github
 
           mkdir -p out
-          make -j$(nproc) O=out ARCH=arm64 vendor/spes_defconfig
+          make -j$(nproc) O=out ARCH=arm64 vendor/spes-perf_defconfig
 
           make -j$(nproc) O=out ARCH=arm64 \
             CC="ccache clang" \
@@ -83,6 +83,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Kernel-spes
+          name: Kernel-spes-perf
           path: artifact_out/*
           if-no-files-found: warn
