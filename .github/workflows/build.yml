@@ -17,20 +17,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils lld python3 zip unzip wget
 
-      - name: Download Proton Clang 13 (Stable for 4.19)
+      - name: Download AOSP Clang 14 (Official Google)
         run: |
-          git clone --depth=1 https://github.com clang
+          mkdir -p clang
+          wget -q https://googlesource.com -O clang.tar.gz
+          tar -xzf clang.tar.gz -C clang
+          rm clang.tar.gz
 
-      - name: Configure & Fix Defconfig (Anti-Panic)
+      - name: Configure & Fix Defconfig
         run: |
-          # Ищем defconfig для spes
           DEFCONFIG=$(find arch/arm64/configs -name "*spes*defconfig" | head -n 1 | xargs basename)
           echo "Using defconfig: $DEFCONFIG"
-          
-          # Применяем базовый конфиг
           make O=out ARCH=arm64 $DEFCONFIG
-          
-          # Отключаем LTO и лишнюю проверку подписей, чтобы убрать вылеты на A15
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
@@ -51,8 +49,6 @@ jobs:
         run: |
           git clone --depth=1 https://github.com AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk AnyKernel3/README.md AnyKernel3/LICENSE
-          
-          # Копируем Image и dtb (не трогаем dtbo!)
           cp out/arch/arm64/boot/Image AnyKernel3/
           if [ -f out/arch/arm64/boot/dtb ]; then
             cp out/arch/arm64/boot/dtb AnyKernel3/
@@ -61,11 +57,9 @@ jobs:
           else
             cat out/arch/arm64/boot/dts/qcom/*.dtb > AnyKernel3/dtb
           fi
-          
-          # Пишем чистый рабочий anykernel.sh для spes
           cat << 'EOF' > AnyKernel3/anykernel.sh
           properties() { '
-          kernel.string=Custom Kernel spes (Fixed)
+          kernel.string=Custom Kernel spes
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -87,7 +81,6 @@ jobs:
           dump_boot;
           write_boot;
           EOF
-          
           cd AnyKernel3
           zip -r9 ../Kernel-spes-Fixed.zip *
 
