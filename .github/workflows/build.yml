@@ -13,6 +13,13 @@ jobs:
           depth: 1
           submodules: recursive
 
+      - name: Checkout AnyKernel3
+        uses: actions/checkout@v4
+        with:
+          repository: osm0sis/AnyKernel3
+          path: AnyKernel3
+          depth: 1
+
       - name: Install Dependencies & Clang
         run: |
           sudo apt-get update
@@ -20,15 +27,10 @@ jobs:
 
       - name: Apply All Popular 4.19 & Kconfig Fixes
         run: |
-          # Фикс отсутствующего файла rtl8821cu/Kconfig
           if [ ! -f drivers/net/wireless/realtek/rtl8821cu/Kconfig ]; then
             sed -i '/rtl8821cu/d' drivers/net/wireless/realtek/Kconfig
           fi
-          
-          # Фикс ошибки multiple definition of yylloc
           find scripts/dtc -name "dtc-lexer*" -exec sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' {} +
-          
-          # Аккуратно убираем только чистый флаг -Werror (не ломая -Werror=...)
           find . -name "Makefile*" -exec sed -i -E 's/(^|[[:space:]])-Werror([[:space:]]|$)/\1\2/g' {} +
 
       - name: Configure Defconfig
@@ -45,7 +47,6 @@ jobs:
           
           make O=out ARCH=arm64 HOSTCC=gcc $DEFCONFIG
           
-          # Отключаем проблемные опции для A15 (LTO, CFI, подпись модулей)
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
@@ -73,18 +74,21 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS="-Wno-error -Wno-unused-but-set-variable -Wno-array-bounds -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types"
 
-      - name: Package AnyKernel3
+      - name: Package AnyKernel3 (Image.gz-dtb)
         run: |
-          git clone --depth=1 https://github.com AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk AnyKernel3/README.md AnyKernel3/LICENSE
           
-          cp out/arch/arm64/boot/Image AnyKernel3/
-          if [ -f out/arch/arm64/boot/dtb ]; then
-            cp out/arch/arm64/boot/dtb AnyKernel3/
-          elif [ -f out/arch/arm64/boot/dtb.img ]; then
-            cp out/arch/arm64/boot/dtb.img AnyKernel3/dtb
+          if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
+            cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           else
-            cat out/arch/arm64/boot/dts/qcom/*.dtb > AnyKernel3/dtb
+            gzip -9 -c out/arch/arm64/boot/Image > out/arch/arm64/boot/Image.gz
+            if [ -f out/arch/arm64/boot/dtb ]; then
+              cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dtb > AnyKernel3/Image.gz-dtb
+            elif [ -f out/arch/arm64/boot/dtb.img ]; then
+              cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dtb.img > AnyKernel3/Image.gz-dtb
+            else
+              cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dts/qcom/*.dtb > AnyKernel3/Image.gz-dtb
+            fi
           fi
           
           cat << 'EOF' > AnyKernel3/anykernel.sh
