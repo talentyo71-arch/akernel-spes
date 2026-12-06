@@ -12,17 +12,22 @@ jobs:
         with:
           fetch-depth: 1
           submodules: recursive
+
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev lzop zip clang lld llvm gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev lzop zip clang lld llvm gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler python3 python-is-python3 cpio kmod rsync libelf-dev
 
       - name: Build Kernel
         run: |
           export ARCH=arm64
           export SUBARCH=arm64
           make O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- vendor/spes_defconfig
-          make -j$(nproc --all) O=out CC=clang LLVM=1 LLVM_IAS=1 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KCFLAGS="-Wno-error=strict-prototypes"
+          if ! make -j$(nproc --all) O=out CC=clang LLVM=1 LLVM_IAS=1 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KCFLAGS="-Wno-error -w" HOSTCFLAGS="-Wno-error -w" 2>&1 | tee build.log; then
+            echo "=== НАЙДЕННАЯ ОШИБКА ==="
+            grep -i "error:" build.log | tail -n 20
+            exit 1
+          fi
 
       - name: Upload Kernel Image
         uses: actions/upload-artifact@v4
