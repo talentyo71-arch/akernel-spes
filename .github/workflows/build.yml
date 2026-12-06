@@ -11,22 +11,30 @@ jobs:
         uses: actions/checkout@v4
         with:
           depth: 1
+          submodules: recursive
 
       - name: Install Dependencies & Clang
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils python3 zip unzip wget clang llvm lld binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
-      - name: Apply All Popular 4.19 Build Fixes
+      - name: Apply All Popular 4.19 & Kconfig Fixes
         run: |
+          # Фикс отсутствующего файла rtl8821cu/Kconfig (если подмодуль пустой)
+          if [ ! -f drivers/net/wireless/realtek/rtl8821cu/Kconfig ]; then
+            sed -i '/rtl8821cu/d' drivers/net/wireless/realtek/Kconfig
+          fi
+          
+          # Фикс ошибки multiple definition of yylloc
           find scripts/dtc -name "dtc-lexer*" -exec sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' {} +
+          
+          # Убираем -Werror во всех Makefile
           find . -name "Makefile*" -exec sed -i 's/-Werror//g' {} +
           sed -i 's/-Wimplicit-function-declaration/-Wno-implicit-function-declaration/g' Makefile || true
 
-      - name: Configure Defconfig (GCC Host + Clang Target)
+      - name: Configure Defconfig
         run: |
           mkdir -p out
-          # Ищем правильный конфиг
           if [ -f arch/arm64/configs/vendor/spes-perf_defconfig ]; then
             DEFCONFIG="vendor/spes-perf_defconfig"
           elif [ -f arch/arm64/configs/vendor/spes_defconfig ]; then
@@ -36,10 +44,9 @@ jobs:
           fi
           echo "Selected: $DEFCONFIG"
           
-          # Генерируем .config без передачи LLVM=1 на этапе kconfig (главная причина Error 1/2 на 4.19!)
           make O=out ARCH=arm64 HOSTCC=gcc $DEFCONFIG
           
-          # Отключаем только проблемные опции для A15 (LTO, CFI, подпись модулей)
+          # Отключаем проблемные опции для A15 (LTO, CFI, подпись модулей)
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
