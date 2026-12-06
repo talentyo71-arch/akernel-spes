@@ -19,7 +19,7 @@ jobs:
 
       - name: Configure & Fix Defconfig
         run: |
-          DEFCONFIG=$(find arch/arm64/configs -name "*spes*defconfig" | head -n 1 | xargs basename)
+          DEFCONFIG=$(find arch/arm64/configs -name "*spes*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
           echo "Using defconfig: $DEFCONFIG"
           make O=out ARCH=arm64 $DEFCONFIG
           scripts/config --file out/.config -d LTO
