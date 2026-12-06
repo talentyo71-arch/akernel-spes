@@ -23,18 +23,23 @@ jobs:
           find . -name "Makefile*" -exec sed -i 's/-Werror//g' {} +
           sed -i 's/-Wimplicit-function-declaration/-Wno-implicit-function-declaration/g' Makefile || true
 
-      - name: Configure Defconfig
+      - name: Configure Defconfig (GCC Host + Clang Target)
         run: |
           mkdir -p out
+          # Ищем правильный конфиг
           if [ -f arch/arm64/configs/vendor/spes-perf_defconfig ]; then
-            cp arch/arm64/configs/vendor/spes-perf_defconfig out/.config
+            DEFCONFIG="vendor/spes-perf_defconfig"
           elif [ -f arch/arm64/configs/vendor/spes_defconfig ]; then
-            cp arch/arm64/configs/vendor/spes_defconfig out/.config
+            DEFCONFIG="vendor/spes_defconfig"
           else
-            DEFCONFIG=$(find arch/arm64/configs -name "*spes*" | head -n 1)
-            cp "$DEFCONFIG" out/.config
+            DEFCONFIG=$(find arch/arm64/configs -name "*spes*" | head -n 1 | sed 's|arch/arm64/configs/||')
           fi
+          echo "Selected: $DEFCONFIG"
           
+          # Генерируем .config без передачи LLVM=1 на этапе kconfig (главная причина Error 1/2 на 4.19!)
+          make O=out ARCH=arm64 HOSTCC=gcc $DEFCONFIG
+          
+          # Отключаем только проблемные опции для A15 (LTO, CFI, подпись модулей)
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
@@ -43,15 +48,20 @@ jobs:
           scripts/config --file out/.config -d MODULE_SIG_FORCE
           scripts/config --file out/.config -d MODVERSIONS
           
-          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
+          make O=out ARCH=arm64 HOSTCC=gcc olddefconfig
 
       - name: Compile Kernel
         run: |
           make -j$(nproc --all) O=out \
             ARCH=arm64 \
+            HOSTCC=gcc \
             CC=clang \
-            LLVM=1 \
-            LLVM_IAS=1 \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
