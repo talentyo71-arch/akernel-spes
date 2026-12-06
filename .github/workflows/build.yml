@@ -5,7 +5,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Free up disk space
         run: |
@@ -17,35 +17,25 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Install dependencies
+      - name: Install toolchain and dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git gnupg gperf lz4 liblz4-dev libncurses-dev libsdl1.2-dev libssl-dev libxml2-dev libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python3 zstd wget gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libelf-dev
+          sudo apt-get install -y \
+            bc bison build-essential ccache clang lld llvm curl flex git gnupg gperf \
+            lz4 liblz4-dev liblz4-tool libncurses5-dev libncurses-dev libsdl1.2-dev \
+            libssl-dev libxml2 libxml2-dev libxml2-utils lzop pngcrush rsync schedtool \
+            squashfs-tools xsltproc zip zlib1g-dev python3 python-is-python3 zstd wget \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi libelf-dev dwarves
 
-      - name: Cache ccache and Clang
-        id: cache-ccache
+      - name: Cache ccache
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.ccache
-            clang
+          path: ~/.ccache
           key: spes-ccache-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
             spes-ccache-${{ github.ref_name }}-
             spes-ccache-
-
-      - name: Download Clang
-        if: steps.cache-ccache.outputs.cache-hit != 'true'
-        run: |
-          set -e
-          if [ ! -d "clang/bin" ]; then
-            mkdir -p clang
-            CLANG_URL=$(curl -sL https://githubusercontent.com | tr -d '\r\n')
-            echo "Downloading Clang from: $CLANG_URL"
-            wget -nv "$CLANG_URL" -O clang.tar.gz
-            tar -xzf clang.tar.gz -C clang
-            rm -f clang.tar.gz
-          fi
 
       - name: Setup ccache
         run: |
@@ -56,28 +46,37 @@ jobs:
       - name: Compile Kernel
         run: |
           set -e
-          export PATH="$PWD/clang/bin:$PATH"
           export CCACHE_DIR="$HOME/.ccache"
           export USE_CCACHE=1
-          mkdir -p out
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER=builder
+          export KBUILD_BUILD_HOST=github
 
+          mkdir -p out
           make -j$(nproc) O=out ARCH=arm64 vendor/spes_defconfig
 
           make -j$(nproc) O=out ARCH=arm64 \
             CC="ccache clang" \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            LLVM=1 \
-            LLVM_IAS=1
+            KCFLAGS="-w"
 
           ccache -s
 
-      - name: Find Kernel Image
+      - name: Collect Kernel Artifacts
         if: always()
         run: |
           mkdir -p artifact_out
           find out/ -maxdepth 4 -type f \( -name "Image*" -o -name "*.dtb" -o -name "*.img" -o -name ".config" \) -exec cp -v {} artifact_out/ \; || true
+          echo "=== Собранные файлы ==="
           ls -la artifact_out/
 
       - name: Upload Artifact
@@ -87,4 +86,3 @@ jobs:
           name: Kernel-spes
           path: artifact_out/*
           if-no-files-found: warn
-
