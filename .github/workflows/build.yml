@@ -17,23 +17,50 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils python3 zip unzip wget clang llvm lld binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
-      - name: Configure & Fix Defconfig
+      - name: Apply Popular Build Fixes (4.19 on Modern Clang)
         run: |
-          echo "Available spes configs:"
-          find arch/arm64/configs -name "*spes*"
-          
-          # Выбираем spes-perf_defconfig если есть, иначе любой spes*defconfig
-          DEFCONFIG=$(find arch/arm64/configs -name "*spes-perf*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
-          if [ -z "$DEFCONFIG" ]; then
-            DEFCONFIG=$(find arch/arm64/configs -name "*spes*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
+          # 1. Фикс ошибки multiple definition of yylloc в dtc-lexer
+          if [ -f scripts/dtc/dtc-lexer.lex.c_shipped ]; then
+            sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.lex.c_shipped
           fi
-          echo "Selected defconfig: $DEFCONFIG"
+          if [ -f scripts/dtc/dtc-lexer.l ]; then
+            sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l
+          fi
           
-          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 $DEFCONFIG
+          # 2. Убираем -Werror в основном Makefile, чтобы Clang не обрывал сборку из-за старого кода
+          sed -i 's/-Werror//g' Makefile
+
+      - name: Configure & Fix Defconfig (Anti-Panic)
+        run: |
+          echo "=== Available configs ==="
+          find arch/arm64/configs -maxdepth 3
+          
+          # Автоподбор правильной связки конфигов для spes (SM6225 / Bengal)
+          if [ -f arch/arm64/configs/vendor/bengal-perf_defconfig ] && [ -f arch/arm64/configs/vendor/xiaomi/spes.config ]; then
+            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/bengal-perf_defconfig vendor/xiaomi/spes.config
+          elif [ -f arch/arm64/configs/vendor/spes-perf_defconfig ]; then
+            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/spes-perf_defconfig
+          elif [ -f arch/arm64/configs/vendor/spes_defconfig ]; then
+            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 vendor/spes_defconfig
+          else
+            DEFCONFIG=$(find arch/arm64/configs -name "*spes*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
+            make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 $DEFCONFIG
+          fi
+          
+          # 3. Отключаем LTO, CFI и принудительную подпись модулей (главные причины kernel panic на A15)
           scripts/config --file out/.config -d LTO
           scripts/config --file out/.config -d LTO_CLANG
           scripts/config --file out/.config -d THINLTO
+          scripts/config --file out/.config -d CFI_CLANG
+          scripts/config --file out/.config -d SHADOW_CALL_STACK
           scripts/config --file out/.config -d MODULE_SIG_FORCE
+          scripts/config --file out/.config -d MODVERSIONS
+          
+          # 4. Включаем базовую поддержку KSU / сетевых/игровых фич, если нужны
+          scripts/config --file out/.config -e KPROBES
+          scripts/config --file out/.config -e HAVE_KPROBES
+          scripts/config --file out/.config -e KPROBE_EVENTS
+          
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
       - name: Compile Kernel
@@ -45,12 +72,14 @@ jobs:
             LLVM_IAS=1 \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error -Wno-unused-but-set-variable -Wno-array-bounds -Wno-implicit-function-declaration"
 
       - name: Package AnyKernel3
         run: |
           git clone --depth=1 https://github.com AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk AnyKernel3/README.md AnyKernel3/LICENSE
+          
           cp out/arch/arm64/boot/Image AnyKernel3/
           if [ -f out/arch/arm64/boot/dtb ]; then
             cp out/arch/arm64/boot/dtb AnyKernel3/
@@ -59,9 +88,10 @@ jobs:
           else
             cat out/arch/arm64/boot/dts/qcom/*.dtb > AnyKernel3/dtb
           fi
+          
           cat << 'EOF' > AnyKernel3/anykernel.sh
           properties() { '
-          kernel.string=Custom Kernel spes
+          kernel.string=AKernel spes (Fixed for A15)
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -83,6 +113,7 @@ jobs:
           dump_boot;
           write_boot;
           EOF
+          
           cd AnyKernel3
           zip -r9 ../Kernel-spes-Fixed.zip *
 
