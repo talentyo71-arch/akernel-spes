@@ -37,10 +37,14 @@ jobs:
       - name: Download Clang
         if: steps.cache-ccache.outputs.cache-hit != 'true'
         run: |
+          set -e
           if [ ! -d "clang/bin" ]; then
             mkdir -p clang
-            wget -q https://github.com
-            tar -I zstd -xf neutron-clang-05012024.tar.zst -C clang
+            CLANG_URL=$(curl -sL https://githubusercontent.com | tr -d '\r\n')
+            echo "Downloading Clang from: $CLANG_URL"
+            wget -nv "$CLANG_URL" -O clang.tar.gz
+            tar -xzf clang.tar.gz -C clang
+            rm -f clang.tar.gz
           fi
 
       - name: Setup ccache
@@ -83,3 +87,4 @@ jobs:
           name: Kernel-spes
           path: artifact_out/*
           if-no-files-found: warn
+
